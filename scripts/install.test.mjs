@@ -55,7 +55,7 @@ test('mergeMcpJson recovers from malformed existing JSON', () => {
   assert.ok(parsed.mcpServers['figma-console'], 'still yields our config');
 });
 
-import { mkdtempSync, readFileSync as rfs, existsSync as exists, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync as rfs, writeFileSync, existsSync as exists, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,19 @@ test('cursor install writes rules, merged mcp.json, and payload', () => {
   assert.ok(res.written.length > 0 && res.payload.length > 0);
 });
 
+test('claude install writes project skills, commands, merged MCP, and payload', () => {
+  const dir = freshDir('claude');
+  writeFileSync(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'other' } } }));
+  install({ target: 'claude', dir, pkgRoot: PKG_ROOT });
+  const files = walkTree(dir);
+  assert.ok(files.some((file) => file.startsWith('.claude/skills/') && file.endsWith('/SKILL.md')));
+  assert.ok(files.some((file) => file.startsWith('.claude/commands/') && file.endsWith('.md')));
+  const mcp = JSON.parse(rfs(join(dir, '.mcp.json'), 'utf8'));
+  assert.ok(mcp.mcpServers.other);
+  assert.equal(mcp.mcpServers['figma-console'].args[1], 'figma-console-mcp@1.35.0');
+  assert.ok(files.some((file) => file.startsWith('.throughline/references/')));
+});
+
 test('codex/generic install merges a single AGENTS.md block', () => {
   for (const target of ['codex', 'generic']) {
     const dir = freshDir(target);
@@ -99,20 +112,22 @@ test('codex/generic install merges a single AGENTS.md block', () => {
 });
 
 test('no installed file leaks CLAUDE_PLUGIN_ROOT, and scripts/adapters is excluded', () => {
-  const dir = freshDir('leak');
-  install({ target: 'generic', dir, pkgRoot: PKG_ROOT });
-  const files = walkTree(dir);
-  assert.ok(!files.some((f) => f.startsWith('.throughline/scripts/adapters/')), 'adapters excluded');
-  assert.ok(!files.includes('.throughline/scripts/install.mjs'), 'installer itself excluded');
-  for (const f of files) {
-    if (/\.(md|mdc|json|mjs|toml|txt)$/.test(f)) {
-      assert.doesNotMatch(rfs(join(dir, f), 'utf8'), /CLAUDE_PLUGIN_ROOT/, `${f} leaked the var`);
+  for (const target of ['generic', 'claude']) {
+    const dir = freshDir(`leak-${target}`);
+    install({ target, dir, pkgRoot: PKG_ROOT });
+    const files = walkTree(dir);
+    assert.ok(!files.some((f) => f.startsWith('.throughline/scripts/adapters/')), `${target}: adapters excluded`);
+    assert.ok(!files.includes('.throughline/scripts/install.mjs'), `${target}: installer itself excluded`);
+    for (const f of files) {
+      if (/\.(md|mdc|json|mjs|toml|txt)$/.test(f)) {
+        assert.doesNotMatch(rfs(join(dir, f), 'utf8'), /CLAUDE_PLUGIN_ROOT/, `${target}: ${f} leaked the var`);
+      }
     }
   }
 });
 
 test('a second install produces a byte-identical tree (idempotent)', () => {
-  for (const target of ['cursor', 'codex', 'generic']) {
+  for (const target of ['claude', 'cursor', 'codex', 'generic']) {
     const dir = freshDir(`idem-${target}`);
     install({ target, dir, pkgRoot: PKG_ROOT });
     const snap1 = walkTree(dir).sort().map((f) => [f, rfs(join(dir, f), 'utf8')]);

@@ -5,21 +5,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rewritePluginRoot } from './adapters/translate.mjs';
 
 export const BASE = '.throughline';
-export const TARGETS = ['cursor', 'codex', 'generic'];
+export const TARGETS = ['claude', 'cursor', 'codex', 'generic'];
 const START = '<!-- throughline:start -->';
 const END = '<!-- throughline:end -->';
 
 const MCP_NOTE = {
+  claude: 'Project MCP written to .mcp.json — approve it when Claude Code asks for project trust.',
   cursor: 'Figma MCP written to .cursor/mcp.json — restart Cursor to load it.',
   codex: 'Add the [mcp_servers] block from codex-mcp.toml to your Codex config (e.g. ~/.codex/config.toml).',
   generic: 'Add the MCP server shown under "MCP servers" in AGENTS.md to your agent.',
 };
 
-const USAGE = `throughline init --target=cursor|codex|generic [--dir=.]
+const USAGE = `throughline init --target=claude|cursor|codex|generic [--dir=.]
 
 Stamps the ThroughLine adapter for <target> into your project, plus the
 runtime payload it reads (.throughline/references, .throughline/scripts).
-Safe to re-run: merges AGENTS.md and .cursor/mcp.json non-destructively.`;
+Safe to re-run: merges AGENTS.md, .mcp.json, and .cursor/mcp.json non-destructively.`;
 
 export function parseArgs(argv) {
   const args = { cmd: null, target: null, dir: process.cwd(), help: false };
@@ -112,7 +113,7 @@ export function install({ target, dir, pkgRoot = PKG_ROOT }) {
     if (relPosix === 'AGENTS.md') {
       const existing = existsSync(dest) ? readFileSync(dest, 'utf8') : null;
       writeText(dest, mergeAgentsBlock(existing, readFileSync(src, 'utf8')));
-    } else if (relPosix === '.cursor/mcp.json') {
+    } else if (relPosix === '.cursor/mcp.json' || relPosix === '.mcp.json') {
       const ours = JSON.parse(readFileSync(src, 'utf8')).mcpServers || {};
       const existing = existsSync(dest) ? readFileSync(dest, 'utf8') : null;
       writeText(dest, mergeMcpJson(existing, ours));
