@@ -10,6 +10,15 @@ const OUT_ROOT = join(REPO_ROOT, 'adapters');
 const result = generate(readSources(REPO_ROOT));
 const skillNames = readSources(REPO_ROOT).skills.map((s) => s.name);
 
+test('generates Claude, Cursor, Codex, and generic targets', () => {
+  assert.deepEqual(Object.keys(result), ['claude', 'cursor', 'codex', 'generic']);
+  assert.ok(
+    result.claude.some((file) => file.path === '.claude/skills/figma-environment-setup/SKILL.md'),
+    'expected a Claude skill',
+  );
+  assert.ok(result.claude.some((file) => file.path === '.mcp.json'), 'expected Claude MCP config');
+});
+
 test('committed adapters match a fresh generation (no drift)', () => {
   assert.deepEqual(diffTargets(OUT_ROOT, result), []);
 });

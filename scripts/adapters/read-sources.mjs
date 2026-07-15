@@ -29,8 +29,9 @@ export function readSources(repoRoot) {
   const skills = readdirSync(skillsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => {
-      const { attrs, body } = parseFrontmatter(readFileSync(join(skillsDir, d.name, 'SKILL.md'), 'utf8'));
-      return { name: attrs.name || d.name, description: attrs.description || '', body };
+      const raw = readFileSync(join(skillsDir, d.name, 'SKILL.md'), 'utf8');
+      const { attrs, body } = parseFrontmatter(raw);
+      return { name: attrs.name || d.name, description: attrs.description || '', body, raw };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -38,8 +39,9 @@ export function readSources(repoRoot) {
   const commands = readdirSync(cmdDir)
     .filter((f) => f.endsWith('.md'))
     .map((f) => {
-      const { attrs, body } = parseFrontmatter(readFileSync(join(cmdDir, f), 'utf8'));
-      return { name: f.replace(/\.md$/, ''), description: attrs.description || '', body };
+      const raw = readFileSync(join(cmdDir, f), 'utf8');
+      const { attrs, body } = parseFrontmatter(raw);
+      return { name: f.replace(/\.md$/, ''), description: attrs.description || '', body, raw };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
