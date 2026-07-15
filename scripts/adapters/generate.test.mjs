@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSources } from './read-sources.mjs';
@@ -9,6 +10,40 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT_ROOT = join(REPO_ROOT, 'adapters');
 const result = generate(readSources(REPO_ROOT));
 const skillNames = readSources(REPO_ROOT).skills.map((s) => s.name);
+const agentNames = ['architect', 'code-executor', 'figma-executor', 'reviewer'];
+
+test('generates Claude, Cursor, Codex, and generic targets', () => {
+  assert.deepEqual(Object.keys(result), ['claude', 'cursor', 'codex', 'generic']);
+  assert.ok(
+    result.claude.some((file) => file.path === '.claude/skills/figma-environment-setup/SKILL.md'),
+    'expected a Claude skill',
+  );
+  assert.ok(result.claude.some((file) => file.path === '.mcp.json'), 'expected Claude MCP config');
+  assert.equal(result.claude.length, 22, 'Claude includes 12 skills, 5 commands, 4 agents, and MCP');
+  for (const name of agentNames) {
+    assert.ok(
+      result.claude.some((file) => file.path === `.claude/agents/${name}.md`),
+      `expected Claude agent ${name}`,
+    );
+  }
+  for (const target of ['cursor', 'codex', 'generic']) {
+    assert.ok(
+      !result[target].some((file) => file.path.includes('/agents/') || file.path.startsWith('agents/')),
+      `${target}: Claude agents must not change this target`,
+    );
+  }
+});
+
+test('generated Claude agents preserve source bytes except for the project-local root', () => {
+  for (const name of agentNames) {
+    const source = readFileSync(join(REPO_ROOT, 'agents', `${name}.md`), 'utf8');
+    const expected = source.split('${CLAUDE_PLUGIN_ROOT}').join('.throughline');
+    const generated = result.claude.find((file) => file.path === `.claude/agents/${name}.md`);
+    assert.equal(generated.content, expected, `${name}: exact translated content`);
+    assert.match(generated.content, new RegExp(`^---\\nname: ${name}\\n`), `${name}: frontmatter preserved`);
+    assert.doesNotMatch(generated.content, /CLAUDE_PLUGIN_ROOT/, `${name}: no plugin-root leak`);
+  }
+});
 
 test('committed adapters match a fresh generation (no drift)', () => {
   assert.deepEqual(diffTargets(OUT_ROOT, result), []);

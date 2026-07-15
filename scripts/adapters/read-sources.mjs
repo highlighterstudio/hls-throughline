@@ -29,8 +29,9 @@ export function readSources(repoRoot) {
   const skills = readdirSync(skillsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => {
-      const { attrs, body } = parseFrontmatter(readFileSync(join(skillsDir, d.name, 'SKILL.md'), 'utf8'));
-      return { name: attrs.name || d.name, description: attrs.description || '', body };
+      const raw = readFileSync(join(skillsDir, d.name, 'SKILL.md'), 'utf8');
+      const { attrs, body } = parseFrontmatter(raw);
+      return { name: attrs.name || d.name, description: attrs.description || '', body, raw };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -38,17 +39,28 @@ export function readSources(repoRoot) {
   const commands = readdirSync(cmdDir)
     .filter((f) => f.endsWith('.md'))
     .map((f) => {
-      const { attrs, body } = parseFrontmatter(readFileSync(join(cmdDir, f), 'utf8'));
-      return { name: f.replace(/\.md$/, ''), description: attrs.description || '', body };
+      const raw = readFileSync(join(cmdDir, f), 'utf8');
+      const { attrs, body } = parseFrontmatter(raw);
+      return { name: f.replace(/\.md$/, ''), description: attrs.description || '', body, raw };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  return { plugin, mcp, skills, commands };
+  const agentsDir = join(repoRoot, 'agents');
+  const agents = readdirSync(agentsDir)
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => {
+      const raw = readFileSync(join(agentsDir, f), 'utf8');
+      const { attrs } = parseFrontmatter(raw);
+      return { name: attrs.name || f.replace(/\.md$/, ''), raw };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return { plugin, mcp, skills, commands, agents };
 }
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const model = readSources(REPO_ROOT);
-  console.log(`skills: ${model.skills.length}, commands: ${model.commands.length}`);
+  console.log(`skills: ${model.skills.length}, commands: ${model.commands.length}, agents: ${model.agents.length}`);
 }

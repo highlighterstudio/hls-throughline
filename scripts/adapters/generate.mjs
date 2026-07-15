@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readSources } from './read-sources.mjs';
+import { emitClaude } from './emit-claude.mjs';
 import { emitCursor } from './emit-cursor.mjs';
 import { emitCodex } from './emit-codex.mjs';
 import { emitGeneric } from './emit-generic.mjs';
@@ -10,7 +11,12 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT_ROOT = join(REPO_ROOT, 'adapters');
 
 export function generate(model) {
-  return { cursor: emitCursor(model), codex: emitCodex(model), generic: emitGeneric(model) };
+  return {
+    claude: emitClaude(model),
+    cursor: emitCursor(model),
+    codex: emitCodex(model),
+    generic: emitGeneric(model),
+  };
 }
 
 export function writeTargets(outRoot, result) {

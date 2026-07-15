@@ -55,7 +55,7 @@ test('mergeMcpJson recovers from malformed existing JSON', () => {
   assert.ok(parsed.mcpServers['figma-console'], 'still yields our config');
 });
 
-import { mkdtempSync, readFileSync as rfs, existsSync as exists, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync as rfs, writeFileSync, existsSync as exists, readdirSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,93 @@ test('cursor install writes rules, merged mcp.json, and payload', () => {
   assert.ok(res.written.length > 0 && res.payload.length > 0);
 });
 
+test('claude install writes project skills, commands, merged MCP, and payload', () => {
+  const dir = freshDir('claude');
+  writeFileSync(join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { other: { command: 'other' } } }));
+  install({ target: 'claude', dir, pkgRoot: PKG_ROOT });
+  const files = walkTree(dir);
+  assert.ok(files.some((file) => file.startsWith('.claude/skills/') && file.endsWith('/SKILL.md')));
+  assert.ok(files.some((file) => file.startsWith('.claude/commands/') && file.endsWith('.md')));
+  for (const name of ['architect', 'code-executor', 'figma-executor', 'reviewer']) {
+    const rel = `.claude/agents/${name}.md`;
+    assert.ok(files.includes(rel), `has ${name} subagent`);
+    const source = rfs(join(PKG_ROOT, 'agents', `${name}.md`), 'utf8');
+    assert.equal(
+      rfs(join(dir, rel), 'utf8'),
+      source.split('${CLAUDE_PLUGIN_ROOT}').join('.throughline'),
+      `${name}: exact translated source`,
+    );
+  }
+  const mcp = JSON.parse(rfs(join(dir, '.mcp.json'), 'utf8'));
+  assert.ok(mcp.mcpServers.other);
+  assert.equal(mcp.mcpServers['figma-console'].args[1], 'figma-console-mcp@1.35.0');
+  assert.ok(files.some((file) => file.startsWith('.throughline/references/')));
+});
+
+test('claude install includes every subagent named by generated dispatch instructions', () => {
+  const dir = freshDir('claude-dispatch');
+  const res = install({ target: 'claude', dir, pkgRoot: PKG_ROOT });
+  const expectedAgents = ['architect', 'code-executor', 'figma-executor', 'reviewer'];
+  const generatedText = res.written
+    .filter((file) => file.startsWith('.claude/skills/') || file.startsWith('.claude/commands/'))
+    .map((file) => rfs(join(dir, file), 'utf8'))
+    .join('\n');
+
+  for (const name of expectedAgents) {
+    assert.match(generatedText, new RegExp(`\\b${name}\\b`), `${name}: dispatch dependency is used`);
+    assert.ok(exists(join(dir, '.claude', 'agents', `${name}.md`)), `${name}: dispatch dependency installed`);
+  }
+  assert.equal(res.written.length, 22);
+});
+
+test('every target installs exact license and HLS distribution attribution bytes', () => {
+  for (const target of ['claude', 'cursor', 'codex', 'generic']) {
+    const dir = freshDir(`attribution-${target}`);
+    const res = install({ target, dir, pkgRoot: PKG_ROOT });
+    for (const name of ['LICENSE', 'HLS-DISTRIBUTION.md']) {
+      const rel = `.throughline/${name}`;
+      assert.ok(res.payload.includes(name), `${target}: ${name} counted in payload`);
+      assert.ok(exists(join(dir, rel)), `${target}: ${rel} installed`);
+      assert.deepEqual(rfs(join(dir, rel)), rfs(join(PKG_ROOT, name)), `${target}: ${name} exact bytes`);
+    }
+    assert.equal(res.payload.length, 25, `${target}: expected 25-file runtime payload`);
+  }
+});
+
+test('claude install names a malformed root .mcp.json in its warning', () => {
+  const dir = freshDir('claude-malformed-mcp');
+  writeFileSync(join(dir, '.mcp.json'), '{ not valid json');
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  try {
+    install({ target: 'claude', dir, pkgRoot: PKG_ROOT });
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /existing \.mcp\.json is not a JSON object/);
+  assert.doesNotMatch(warnings[0], /\.cursor\/mcp\.json/);
+});
+
+test('cursor install still names a malformed .cursor/mcp.json in its warning', () => {
+  const dir = freshDir('cursor-malformed-mcp');
+  mkdirSync(join(dir, '.cursor'), { recursive: true });
+  writeFileSync(join(dir, '.cursor', 'mcp.json'), '{ not valid json');
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  try {
+    install({ target: 'cursor', dir, pkgRoot: PKG_ROOT });
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /existing \.cursor\/mcp\.json is not a JSON object/);
+});
+
 test('codex/generic install merges a single AGENTS.md block', () => {
   for (const target of ['codex', 'generic']) {
     const dir = freshDir(target);
@@ -98,21 +185,25 @@ test('codex/generic install merges a single AGENTS.md block', () => {
   }
 });
 
-test('no installed file leaks CLAUDE_PLUGIN_ROOT, and scripts/adapters is excluded', () => {
-  const dir = freshDir('leak');
-  install({ target: 'generic', dir, pkgRoot: PKG_ROOT });
-  const files = walkTree(dir);
-  assert.ok(!files.some((f) => f.startsWith('.throughline/scripts/adapters/')), 'adapters excluded');
-  assert.ok(!files.includes('.throughline/scripts/install.mjs'), 'installer itself excluded');
-  for (const f of files) {
-    if (/\.(md|mdc|json|mjs|toml|txt)$/.test(f)) {
-      assert.doesNotMatch(rfs(join(dir, f), 'utf8'), /CLAUDE_PLUGIN_ROOT/, `${f} leaked the var`);
+test('no installed file leaks plugin placeholders or an unpinned Figma MCP, and scripts/adapters is excluded', () => {
+  for (const target of ['generic', 'claude']) {
+    const dir = freshDir(`leak-${target}`);
+    install({ target, dir, pkgRoot: PKG_ROOT });
+    const files = walkTree(dir);
+    assert.ok(!files.some((f) => f.startsWith('.throughline/scripts/adapters/')), `${target}: adapters excluded`);
+    assert.ok(!files.includes('.throughline/scripts/install.mjs'), `${target}: installer itself excluded`);
+    for (const f of files) {
+      if (/\.(md|mdc|json|mjs|toml|txt)$/.test(f)) {
+        const content = rfs(join(dir, f), 'utf8');
+        assert.doesNotMatch(content, /CLAUDE_PLUGIN_ROOT/, `${target}: ${f} leaked the var`);
+        assert.doesNotMatch(content, /figma-console-mcp@latest/, `${target}: ${f} leaked the unpinned Figma MCP runtime`);
+      }
     }
   }
 });
 
 test('a second install produces a byte-identical tree (idempotent)', () => {
-  for (const target of ['cursor', 'codex', 'generic']) {
+  for (const target of ['claude', 'cursor', 'codex', 'generic']) {
     const dir = freshDir(`idem-${target}`);
     install({ target, dir, pkgRoot: PKG_ROOT });
     const snap1 = walkTree(dir).sort().map((f) => [f, rfs(join(dir, f), 'utf8')]);

@@ -1,6 +1,6 @@
 {
   "name": "@radicool/throughline",
-  "version": "0.14.0",
+  "version": "0.14.0-hls.1",
   "description": "Build a complete design system end to end — author in Figma, sync tokens to code, generate Storybook. Usable from Claude Code, Cursor, Codex, or any AGENTS.md agent.",
   "type": "module",
   "bin": {
@@ -14,6 +14,7 @@
     "references/",
     "scripts/",
     "!scripts/**/*.test.mjs",
+    "HLS-DISTRIBUTION.md",
     "README.md",
     "LICENSE"
   ],
