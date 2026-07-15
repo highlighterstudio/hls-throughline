@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFrontmatter, readSources } from './read-sources.mjs';
@@ -28,4 +29,17 @@ test('readSources preserves lossless skill and command content', () => {
   assert.match(setup.raw, /^---\n/);
   assert.match(setup.raw, /model: haiku/);
   assert.match(result.commands[0].raw, /^---\n/);
+});
+
+test('readSources preserves every canonical Claude agent losslessly', () => {
+  const result = readSources(REPO_ROOT);
+  const expectedNames = ['architect', 'code-executor', 'figma-executor', 'reviewer'];
+
+  assert.deepEqual(result.agents.map((agent) => agent.name), expectedNames);
+  for (const name of expectedNames) {
+    const source = readFileSync(join(REPO_ROOT, 'agents', `${name}.md`), 'utf8');
+    const agent = result.agents.find((candidate) => candidate.name === name);
+    assert.equal(agent.raw, source, `${name}: source bytes preserved`);
+    assert.match(agent.raw, new RegExp(`^---\\nname: ${name}\\n`), `${name}: frontmatter preserved`);
+  }
 });

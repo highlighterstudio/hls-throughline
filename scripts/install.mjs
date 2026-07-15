@@ -100,6 +100,13 @@ function stagePayload(srcRoot, destRoot, skip) {
   return written;
 }
 
+function stageRootFile(pkgRoot, destRoot, name) {
+  const dest = join(destRoot, name);
+  mkdirSync(dirname(dest), { recursive: true });
+  copyFileSync(join(pkgRoot, name), dest);
+  return name;
+}
+
 export function install({ target, dir, pkgRoot = PKG_ROOT }) {
   if (!TARGETS.includes(target)) {
     throw new Error(`unknown target "${target}"; expected one of: ${TARGETS.join(', ')}`);
@@ -126,6 +133,8 @@ export function install({ target, dir, pkgRoot = PKG_ROOT }) {
   const payload = [
     ...stagePayload(join(pkgRoot, 'references'), join(dir, BASE, 'references')),
     ...stagePayload(join(pkgRoot, 'scripts'), join(dir, BASE, 'scripts'), (r) => r.startsWith('adapters/') || r.endsWith('.test.mjs') || r === 'install.mjs'),
+    stageRootFile(pkgRoot, join(dir, BASE), 'LICENSE'),
+    stageRootFile(pkgRoot, join(dir, BASE), 'HLS-DISTRIBUTION.md'),
   ];
   return { target, dir, written, payload };
 }

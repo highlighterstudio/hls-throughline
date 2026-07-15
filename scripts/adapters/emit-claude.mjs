@@ -16,6 +16,12 @@ export function emitClaude(model) {
       content: rewritePluginRoot(command.raw, BASE),
     });
   }
+  for (const agent of model.agents) {
+    files.push({
+      path: `.claude/agents/${agent.name}.md`,
+      content: rewritePluginRoot(agent.raw, BASE),
+    });
+  }
   files.push({ path: '.mcp.json', content: `${JSON.stringify(model.mcp, null, 2)}\n` });
   return files;
 }

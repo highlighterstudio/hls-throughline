@@ -95,10 +95,50 @@ test('claude install writes project skills, commands, merged MCP, and payload', 
   const files = walkTree(dir);
   assert.ok(files.some((file) => file.startsWith('.claude/skills/') && file.endsWith('/SKILL.md')));
   assert.ok(files.some((file) => file.startsWith('.claude/commands/') && file.endsWith('.md')));
+  for (const name of ['architect', 'code-executor', 'figma-executor', 'reviewer']) {
+    const rel = `.claude/agents/${name}.md`;
+    assert.ok(files.includes(rel), `has ${name} subagent`);
+    const source = rfs(join(PKG_ROOT, 'agents', `${name}.md`), 'utf8');
+    assert.equal(
+      rfs(join(dir, rel), 'utf8'),
+      source.split('${CLAUDE_PLUGIN_ROOT}').join('.throughline'),
+      `${name}: exact translated source`,
+    );
+  }
   const mcp = JSON.parse(rfs(join(dir, '.mcp.json'), 'utf8'));
   assert.ok(mcp.mcpServers.other);
   assert.equal(mcp.mcpServers['figma-console'].args[1], 'figma-console-mcp@1.35.0');
   assert.ok(files.some((file) => file.startsWith('.throughline/references/')));
+});
+
+test('claude install includes every subagent named by generated dispatch instructions', () => {
+  const dir = freshDir('claude-dispatch');
+  const res = install({ target: 'claude', dir, pkgRoot: PKG_ROOT });
+  const expectedAgents = ['architect', 'code-executor', 'figma-executor', 'reviewer'];
+  const generatedText = res.written
+    .filter((file) => file.startsWith('.claude/skills/') || file.startsWith('.claude/commands/'))
+    .map((file) => rfs(join(dir, file), 'utf8'))
+    .join('\n');
+
+  for (const name of expectedAgents) {
+    assert.match(generatedText, new RegExp(`\\b${name}\\b`), `${name}: dispatch dependency is used`);
+    assert.ok(exists(join(dir, '.claude', 'agents', `${name}.md`)), `${name}: dispatch dependency installed`);
+  }
+  assert.equal(res.written.length, 22);
+});
+
+test('every target installs exact license and HLS distribution attribution bytes', () => {
+  for (const target of ['claude', 'cursor', 'codex', 'generic']) {
+    const dir = freshDir(`attribution-${target}`);
+    const res = install({ target, dir, pkgRoot: PKG_ROOT });
+    for (const name of ['LICENSE', 'HLS-DISTRIBUTION.md']) {
+      const rel = `.throughline/${name}`;
+      assert.ok(res.payload.includes(name), `${target}: ${name} counted in payload`);
+      assert.ok(exists(join(dir, rel)), `${target}: ${rel} installed`);
+      assert.deepEqual(rfs(join(dir, rel)), rfs(join(PKG_ROOT, name)), `${target}: ${name} exact bytes`);
+    }
+    assert.equal(res.payload.length, 25, `${target}: expected 25-file runtime payload`);
+  }
 });
 
 test('claude install names a malformed root .mcp.json in its warning', () => {

@@ -45,12 +45,22 @@ export function readSources(repoRoot) {
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  return { plugin, mcp, skills, commands };
+  const agentsDir = join(repoRoot, 'agents');
+  const agents = readdirSync(agentsDir)
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => {
+      const raw = readFileSync(join(agentsDir, f), 'utf8');
+      const { attrs } = parseFrontmatter(raw);
+      return { name: attrs.name || f.replace(/\.md$/, ''), raw };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return { plugin, mcp, skills, commands, agents };
 }
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const model = readSources(REPO_ROOT);
-  console.log(`skills: ${model.skills.length}, commands: ${model.commands.length}`);
+  console.log(`skills: ${model.skills.length}, commands: ${model.commands.length}, agents: ${model.agents.length}`);
 }
