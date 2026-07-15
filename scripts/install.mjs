@@ -44,7 +44,7 @@ export function mergeAgentsBlock(existing, block) {
   return `${existing.replace(/\s*$/, '')}\n\n${wrapped}\n`;
 }
 
-export function mergeMcpJson(existing, ourServers) {
+export function mergeMcpJson(existing, ourServers, configPath = '.cursor/mcp.json') {
   let obj = {};
   if (existing) {
     let usable = false;
@@ -56,7 +56,7 @@ export function mergeMcpJson(existing, ourServers) {
       }
     } catch { /* malformed → start fresh */ }
     if (!usable) {
-      console.warn('throughline: existing .cursor/mcp.json is not a JSON object; replacing it with the ThroughLine MCP server config.');
+      console.warn(`throughline: existing ${configPath} is not a JSON object; replacing it with the ThroughLine MCP server config.`);
     }
   }
   obj.mcpServers = { ...(obj.mcpServers || {}), ...ourServers };
@@ -116,7 +116,7 @@ export function install({ target, dir, pkgRoot = PKG_ROOT }) {
     } else if (relPosix === '.cursor/mcp.json' || relPosix === '.mcp.json') {
       const ours = JSON.parse(readFileSync(src, 'utf8')).mcpServers || {};
       const existing = existsSync(dest) ? readFileSync(dest, 'utf8') : null;
-      writeText(dest, mergeMcpJson(existing, ours));
+      writeText(dest, mergeMcpJson(existing, ours, relPosix));
     } else {
       mkdirSync(dirname(dest), { recursive: true });
       copyFileSync(src, dest);

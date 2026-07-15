@@ -55,7 +55,7 @@ test('mergeMcpJson recovers from malformed existing JSON', () => {
   assert.ok(parsed.mcpServers['figma-console'], 'still yields our config');
 });
 
-import { mkdtempSync, readFileSync as rfs, writeFileSync, existsSync as exists, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync as rfs, writeFileSync, existsSync as exists, readdirSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,6 +101,40 @@ test('claude install writes project skills, commands, merged MCP, and payload', 
   assert.ok(files.some((file) => file.startsWith('.throughline/references/')));
 });
 
+test('claude install names a malformed root .mcp.json in its warning', () => {
+  const dir = freshDir('claude-malformed-mcp');
+  writeFileSync(join(dir, '.mcp.json'), '{ not valid json');
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  try {
+    install({ target: 'claude', dir, pkgRoot: PKG_ROOT });
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /existing \.mcp\.json is not a JSON object/);
+  assert.doesNotMatch(warnings[0], /\.cursor\/mcp\.json/);
+});
+
+test('cursor install still names a malformed .cursor/mcp.json in its warning', () => {
+  const dir = freshDir('cursor-malformed-mcp');
+  mkdirSync(join(dir, '.cursor'), { recursive: true });
+  writeFileSync(join(dir, '.cursor', 'mcp.json'), '{ not valid json');
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  try {
+    install({ target: 'cursor', dir, pkgRoot: PKG_ROOT });
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /existing \.cursor\/mcp\.json is not a JSON object/);
+});
+
 test('codex/generic install merges a single AGENTS.md block', () => {
   for (const target of ['codex', 'generic']) {
     const dir = freshDir(target);
@@ -111,7 +145,7 @@ test('codex/generic install merges a single AGENTS.md block', () => {
   }
 });
 
-test('no installed file leaks CLAUDE_PLUGIN_ROOT, and scripts/adapters is excluded', () => {
+test('no installed file leaks plugin placeholders or an unpinned Figma MCP, and scripts/adapters is excluded', () => {
   for (const target of ['generic', 'claude']) {
     const dir = freshDir(`leak-${target}`);
     install({ target, dir, pkgRoot: PKG_ROOT });
@@ -120,7 +154,9 @@ test('no installed file leaks CLAUDE_PLUGIN_ROOT, and scripts/adapters is exclud
     assert.ok(!files.includes('.throughline/scripts/install.mjs'), `${target}: installer itself excluded`);
     for (const f of files) {
       if (/\.(md|mdc|json|mjs|toml|txt)$/.test(f)) {
-        assert.doesNotMatch(rfs(join(dir, f), 'utf8'), /CLAUDE_PLUGIN_ROOT/, `${target}: ${f} leaked the var`);
+        const content = rfs(join(dir, f), 'utf8');
+        assert.doesNotMatch(content, /CLAUDE_PLUGIN_ROOT/, `${target}: ${f} leaked the var`);
+        assert.doesNotMatch(content, /figma-console-mcp@latest/, `${target}: ${f} leaked the unpinned Figma MCP runtime`);
       }
     }
   }
